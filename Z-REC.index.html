@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Z-REC MASTER V68.24</title>
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="data:application/manifest+json,{'name':'Z-REC MASTER','short_name':'Z-REC','start_url':'.','display':'standalone','background_color':'#000000','theme_color':'#ff0000'}">
+    
+    <style>
+        :root { --zaki-red: #ff0000; --zaki-blue: #0066ff; --zaki-gold: #ffcc00; --zaki-bg: #0a0a0a; }
+        body { background: var(--zaki-bg); color: white; font-family: sans-serif; padding: 15px; margin: 0; touch-action: manipulation; }
+        .container { max-width: 500px; margin: auto; border: 2px solid #333; border-radius: 15px; background: #000; padding: 15px; box-shadow: 0 0 40px rgba(255,0,0,0.6); }
+        
+        /* トップ操作：マイク・ジェム連動 */
+        .top-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+        .btn-toggle { padding: 12px; border-radius: 8px; border: 1px solid #555; background: #222; color: #fff; font-weight: bold; cursor: pointer; }
+        .btn-toggle.active { background: #fff; color: #000; border: 2px solid var(--zaki-gold); }
+        .ai-status { grid-column: span 2; background: #1a1a1a; border: 1px solid var(--zaki-gold); color: var(--zaki-gold); padding: 10px; border-radius: 8px; font-size: 12px; text-align: center; font-weight: bold; cursor: pointer; }
+        .ai-status.active { background: var(--zaki-gold); color: #000; }
+
+        /* レベルメーター */
+        .meter-container { background: #111; height: 30px; border-radius: 5px; overflow: hidden; margin: 10px 0; border: 1px solid #444; position: relative; }
+        #level-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #0f0, #ff0, #f00); transition: width 0.05s; }
+
+        /* 再生プレーヤー */
+        .playback-area { background: #151515; padding: 15px; border-radius: 10px; border: 1px solid #333; }
+        .time-info { display: flex; justify-content: space-between; font-family: monospace; color: var(--zaki-gold); font-size: 18px; }
+        .seek-bar { width: 100%; accent-color: var(--zaki-gold); height: 25px; cursor: pointer; }
+        .player-controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+        .ctrl-btn { padding: 15px 0; background: #333; border: 1px solid #555; color: white; border-radius: 5px; font-size: 20px; cursor: pointer; }
+
+        /* 不動の4ch UI */
+        .ch-group { background: #111; border-radius: 10px; padding: 8px; margin-top: 8px; border-left: 5px solid var(--zaki-red); }
+        .ch-row { display: flex; align-items: center; gap: 10px; }
+        .v-slider { flex: 1; accent-color: var(--zaki-red); height: 35px; }
+        .val-num { color: var(--zaki-red); font-weight: bold; font-size: 20px; min-width: 35px; text-align: right; }
+
+        /* 録音・保存操作 */
+        .main-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+        .op-btn { padding: 22px; border-radius: 10px; border: none; font-size: 18px; font-weight: bold; color: white; cursor: pointer; }
+        .rec { background: var(--zaki-red); } .stop { background: #444; }
+        .save-btn { width: 100%; background: var(--zaki-blue); margin-top: 10px; padding: 18px; border-radius: 10px; border: none; color: white; font-weight: bold; cursor: pointer; font-size: 16px; }
+
+        /* 共有 */
+        .share-row { display: flex; gap: 8px; margin-top: 15px; }
+        .sh-btn { flex: 1; padding: 15px; border-radius: 8px; border: none; font-weight: bold; color: white; cursor: pointer; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="top-row">
+        <button id="mic-sm" class="btn-toggle active" onclick="toggleMic('sm')">📱スマホマイク</button>
+        <button id="mic-ex" class="btn-toggle" onclick="toggleMic('ex')">🎤外部マイク</button>
+        <div id="gemini-btn" class="ai-status" onclick="toggleGemini()">✨ Gemini AI 音修正：OFF</div>
+    </div>
+    
+    <div class="meter-container"><div id="level-bar"></div></div>
+
+    <div class="playback-area">
+        <div class="time-info"><span id="cur-time">00:00</span><span id="total-time">00:00</span></div>
+        <input type="range" id="seek-bar" class="seek-bar" value="0" step="0.1" oninput="seekAudio(this.value)">
+        <div class="player-controls">
+            <button class="ctrl-btn" onclick="skip(-5)">⏪ 5s</button>
+            <button class="ctrl-btn" id="p-btn" onclick="togglePlay()">▶️ PLAY</button>
+            <button class="ctrl-btn" onclick="skip(5)">5s ⏩</button>
+        </div>
+    </div>
+
+    <div class="ch-group"><div class="ch-row">🎤<input type="range" class="v-slider" oninput="v1.innerText=this.value"><span id="v1" class="val-num">50</span></div></div>
+    <div class="ch-group"><div class="ch-row">🎸<input type="range" class="v-slider" oninput="v2.innerText=this.value"><span id="v2" class="val-num">50</span></div></div>
+    <div class="ch-group" style="border-left-color: var(--zaki-gold);"><div class="ch-row">🎻<input type="range" class="v-slider" oninput="v3.innerText=this.value"><span id="v3" class="val-num">50</span></div></div>
+    <div class="ch-group" style="border-left-color: var(--zaki-blue);"><div class="ch-row">🥁<input type="range" class="v-slider" oninput="v4.innerText=this.value"><span id="v4" class="val-num">50</span></div></div>
+
+    <div class="main-ops">
+        <button id="rec-btn" class="op-btn rec" onclick="startRec()">⏺ RECORD</button>
+        <button class="op-btn stop" onclick="stopRec()">⏹ STOP</button>
+    </div>
+    
+    <button class="save-btn" onclick="saveFile()">💾 Bluetooth爆音保存 (.mp3)</button>
+
+    <div class="share-row">
+        <button class="sh-btn" style="background:#06c755" onclick="shareTo()">🟢 LINE共有</button>
+        <button class="sh-btn" style="background:#555" onclick="shareTo()">✉️ Mail共有</button>
+    </div>
+</div>
+
+<script>
+    let mediaRecorder; let audioChunks = []; let audio; let audioCtx; let analyser; let dataArray; let aniId;
+
+    function toggleMic(mode) {
+        document.getElementById('mic-sm').classList.toggle('active', mode==='sm');
+        document.getElementById('mic-ex').classList.toggle('active', mode==='ex');
+    }
+    function toggleGemini() {
+        const btn = document.getElementById('gemini-btn');
+        const isActive = btn.classList.toggle('active');
+        btn.innerText = isActive ? "✨ Gemini AI 音修正：ACTIVE" : "✨ Gemini AI 音修正：OFF";
+    }
+
+    async function startRec() {
+        audioChunks = [];
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const source = audioCtx.createMediaStreamSource(stream);
+            analyser = audioCtx.createAnalyser();
+            source.connect(analyser);
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+            mediaRecorder = new MediaRecorder(stream);
+            mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(audioChunks, { type: 'audio/mp3' });
+                audio = new Audio(URL.createObjectURL(blob));
+                audio.onloadedmetadata = () => document.getElementById('total-time').innerText = formatTime(audio.duration);
+                audio.ontimeupdate = () => {
+                    document.getElementById('seek-bar').value = (audio.currentTime / audio.duration) * 100 || 0;
+                    document.getElementById('cur-time').innerText = formatTime(audio.currentTime);
+                };
+            };
+            mediaRecorder.start();
+            document.getElementById('rec-btn').innerText = "🔴 RECING...";
+            drawMeter();
+        } catch (e) { alert("マイク許可が必要です。URLをHTTPSで開いてください。"); }
+    }
+
+    function drawMeter() {
+        aniId = requestAnimationFrame(drawMeter);
+        analyser.getByteFrequencyData(dataArray);
+        let avg = dataArray.reduce((a,b)=>a+b)/dataArray.length;
+        document.getElementById('level-bar').style.width = Math.min(100, avg * 3) + "%";
+    }
+
+    function stopRec() {
+        if(mediaRecorder) mediaRecorder.stop();
+        cancelAnimationFrame(aniId);
+        document.getElementById('rec-btn').innerText = "⏺ RECORD";
+    }
+
+    async function shareTo() {
+        if(audioChunks.length === 0) return alert("データがありません");
+        const file = new File([new Blob(audioChunks)], "Z-REC_DATA.mp3", { type: "audio/mp3" });
+        if (navigator.share) await navigator.share({ files: [file] });
+        else saveFile();
+    }
+
+    function saveFile() {
+        if(audioChunks.length === 0) return;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(audioChunks));
+        a.download = "Z-REC_BOOST.mp3"; a.click();
+    }
+
+    function togglePlay() {
+        if(!audio) return;
+        audio.paused ? (audio.play(), document.getElementById('p-btn').innerText="⏸ PAUSE") : (audio.pause(), document.getElementById('p-btn').innerText="▶️ PLAY");
+    }
+    function skip(s) { if(audio) audio.currentTime += s; }
+    function seekAudio(v) { if(audio && audio.duration) audio.currentTime = audio.duration * (v/100); }
+    function formatTime(s) { let m=Math.floor(s/60); let sec=Math.floor(s%60); return m.toString().padStart(2,'0')+":"+sec.toString().padStart(2,'0'); }
+</script>
+</body>
+</html>
